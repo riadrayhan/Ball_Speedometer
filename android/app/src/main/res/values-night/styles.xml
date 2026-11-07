@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Identical to values/styles.xml on purpose: the app is dark-only, so system dark mode
+         changes nothing. LaunchThemeBase is not redefined here, so on API 31+ it still
+         resolves to the values-v31 version with the splash-screen attributes. -->
+    <style name="LaunchTheme" parent="LaunchThemeBase" />
+
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@color/brand_bg</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@color/brand_bg</item>
+        <item name="android:navigationBarColor">@color/brand_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

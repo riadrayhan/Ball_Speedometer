@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app is dark-only. Day and night use the same dark window so a launch never
+         flashes white, whatever the system theme.
+
+         LaunchThemeBase holds everything; LaunchTheme only inherits it. values-v31 redefines
+         LaunchThemeBase with the Android 12+ splash attributes. Because LaunchTheme (here and
+         in values-night) resolves its parent at runtime, night mode on API 31+ still gets the
+         v31 splash even though values-night outranks values-v31 for LaunchTheme itself. -->
+    <style name="LaunchThemeBase" parent="@android:style/Theme.Black.NoTitleBar">
+        <!-- Shown by Android 8–11 until Flutter draws its first frame. -->
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@color/brand_bg</item>
+        <item name="android:navigationBarColor">@color/brand_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="LaunchTheme" parent="LaunchThemeBase" />
+
+    <!-- Window behind the Flutter UI once it is running (seen during resizes and rotation). -->
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@color/brand_bg</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@color/brand_bg</item>
+        <item name="android:navigationBarColor">@color/brand_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

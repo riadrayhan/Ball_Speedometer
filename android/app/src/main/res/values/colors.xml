@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Design-system tokens used by native window/splash resources (docs/ARCHITECTURE.md §7).
+         The app is dark-only, so there is no values-night variant of these. -->
+    <color name="brand_bg">#FF07090D</color>
+    <color name="brand_surface">#FF10151C</color>
+</resources>

@@ -1,0 +1,21 @@
+# Static analysis for Ball Speedometer. `flutter analyze` must report zero issues.
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+  errors:
+    # Silently dropped futures hide failures (persistence, platform calls).
+    unawaited_futures: warning
+
+linter:
+  rules:
+    - always_declare_return_types
+    - avoid_void_async
+    - cancel_subscriptions
+    - close_sinks
+    - prefer_const_constructors
+    - prefer_const_declarations
+    - prefer_const_literals_to_create_immutables
+    - prefer_single_quotes
+    - unawaited_futures
