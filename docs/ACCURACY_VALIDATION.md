@@ -2,7 +2,7 @@
 
 This protocol decides whether the app may state accuracy numbers anywhere: in the store
 listing, the in-app copy, or marketing. Until a validation round has **passed** for the engine
-version being shipped, the listing uses the "pre-validation" wording in PLAY_STORE_LISTING.md §3.
+version being shipped, the listing uses the "pre-validation" wording (`playconsole file/PLAY_CONSOLE_LISTING.md` §9).
 That wording gives no numbers.
 
 Claims under test (docs/ARCHITECTURE.md §1):
@@ -245,7 +245,7 @@ All criteria are computed on the valid pairs from correct setups. The stress sub
 | Live LoA between ±4 % and ±6 % | State the measured range, rounded outward ("typically within about ±5 %"), never ±2–4 % |
 | A stratum fails L5 | Name the limitation, for example "football speeds are less precise than cricket", or restrict the claim ("for cricket bowling") |
 | L6 or L7 fails | No accuracy numbers. Fix detection first, then re-run the protocol |
-| Anything else fails | Pre-validation wording (PLAY_STORE_LISTING.md §3) |
+| Anything else fails | Pre-validation wording (`playconsole file/PLAY_CONSOLE_LISTING.md` §9) |
 
 ## 7. Report, archive and re-validation
 

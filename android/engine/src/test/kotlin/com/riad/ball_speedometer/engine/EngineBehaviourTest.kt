@@ -299,6 +299,22 @@ class EngineBehaviourTest {
     }
 
     @Test
+    fun aGentleThrowBelowTheRangeIsReportedAsTooSlow() {
+        // A 20 km/h lob, like a test throw indoors, is under bowling's 30 km/h minimum: say so instead of staying silent.
+        val lob = BallFlight.simulate(V3(1.0, 0.0, 1.0), V3(20 / 3.6, 0.0, 2.0), Feed.physics(Sport.CRICKET_BOWLING), 0.6)
+        for (fps in listOf(30.0, 60.0)) {
+            val feed = Feed(Sport.CRICKET_BOWLING)
+            val events = feed.runFlight(lob, fps = fps) + feed.engine.flush()
+            assertTrue("fps $fps: $events", events.none { it is EngineEvent.MeasurementReady })
+            assertEquals(
+                "fps $fps: $events",
+                listOf(EngineEvent.REJECT_TOO_SLOW),
+                events.filterIsInstance<EngineEvent.Rejected>().map { it.reason },
+            )
+        }
+    }
+
+    @Test
     fun highSensitivityConfirmsShorterTracks() {
         // 150 km/h seen for only 4 frames at 30 fps (4.2 m of flight).
         val flight = BallFlight.simulate(V3(3.0, 0.0, 2.0), V3(150 / 3.6, 0.0, -2.0), Feed.physics(Sport.CRICKET_BOWLING), 0.11)

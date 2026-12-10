@@ -11,6 +11,7 @@ import '../../core/units.dart';
 import '../../models/camera_info.dart';
 import '../../models/measurement.dart';
 import '../../services/settings_store.dart';
+import '../../state/history_controller.dart';
 import '../../state/live_session_controller.dart';
 import '../../state/settings_controller.dart';
 import '../../widgets/confidence_badge.dart';
@@ -308,6 +309,14 @@ class _CameraOptionsSheet extends StatelessWidget {
                 onChanged: (bool v) => unawaited(settings.setShowTrackOverlay(v)),
                 title: Text(l10n.liveShowTrack),
               ),
+              if (controller.torchAvailable)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: controller.torchOn,
+                  onChanged: (bool _) => unawaited(controller.toggleTorch()),
+                  secondary: Icon(controller.torchOn ? Icons.flash_on_rounded : Icons.flash_off_rounded),
+                  title: Text(l10n.liveTorch),
+                ),
               const SizedBox(height: AppSpacing.sm),
               Align(
                 alignment: Alignment.centerLeft,
@@ -353,12 +362,14 @@ class _OptionLabel extends StatelessWidget {
   }
 }
 
-/// Every result of this session with Tag player / Discard per row.
+/// The session behind the speed meter: the current player, best / average / count, and every
+/// result with Tag player / Discard per row.
 Future<void> showLiveSessionSheet(
   BuildContext context, {
   required LiveSessionController controller,
   required SpeedUnit unit,
   required HeadlineSpeed headline,
+  required VoidCallback onPickPlayer,
   required ValueChanged<Measurement> onTag,
   required ValueChanged<Measurement> onDiscard,
 }) {
@@ -374,19 +385,41 @@ Future<void> showLiveSessionSheet(
         final L10n l10n = L10n.of(context);
         final List<Measurement> session = controller.session;
         final Measurement? discarded = controller.discarded;
+        final String? player = context.select<SettingsController, String?>((SettingsController s) => s.currentPlayer);
+        final HistoryStats stats = controller.sessionStats;
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.sm),
+              padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xs),
+              child: Text(l10n.liveSession, style: AppText.title),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+              child: ListTile(
+                onTap: onPickPlayer,
+                shape: const RoundedRectangleBorder(borderRadius: AppRadii.chipRadius),
+                leading: Icon(
+                  player == null ? Icons.person_outline_rounded : Icons.person_rounded,
+                  color: player == null ? AppColors.textMuted : AppColors.accentCyan,
+                ),
+                title: Text(l10n.player),
+                subtitle: Text(player ?? l10n.noPlayer, maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(Icons.expand_more_rounded),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.xs, AppSpacing.md, AppSpacing.sm),
               child: Row(
                 children: <Widget>[
-                  Expanded(child: Text(l10n.liveSession, style: AppText.title)),
-                  Text(l10n.digits('${session.length}'), style: AppText.title.copyWith(color: AppColors.textMuted)),
+                  Expanded(child: _MiniStat(label: l10n.best, value: formatSpeedValue(stats.bestKmh, unit), accent: AppColors.accent)),
+                  Expanded(child: _MiniStat(label: l10n.average, value: formatSpeedValue(stats.averageKmh, unit))),
+                  Expanded(child: _MiniStat(label: l10n.liveCountLabel(controller.sport), value: l10n.digits('${stats.count}'))),
                 ],
               ),
             ),
+            const Divider(height: 1),
             if (discarded != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
@@ -425,6 +458,39 @@ Future<void> showLiveSessionSheet(
       },
     ),
   );
+}
+
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({required this.label, required this.value, this.accent});
+
+  final String label;
+  final String value;
+  final Color? accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final L10n l10n = L10n.of(context);
+    return Semantics(
+      label: '$label $value',
+      excludeSemantics: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            hudCaps(l10n, label),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppText.overline.copyWith(fontSize: 10, letterSpacing: 1, color: AppColors.textFaint),
+          ),
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(value, maxLines: 1, style: AppText.stat.copyWith(fontSize: 22, color: accent ?? AppColors.text)),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SessionRow extends StatelessWidget {

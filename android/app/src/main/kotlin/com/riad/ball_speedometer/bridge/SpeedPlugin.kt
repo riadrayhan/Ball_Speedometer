@@ -3,6 +3,7 @@ package com.riad.ball_speedometer.bridge
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -394,7 +395,8 @@ class SpeedPlugin private constructor(
     }
 
     private fun ensurePipeline(): FrameProcessor {
-        val p = pipeline ?: FramePipeline(LivePipelineListener()).also { created ->
+        val debuggable = (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val p = pipeline ?: FramePipeline(LivePipelineListener(), diagnostics = debuggable).also { created ->
             try {
                 created.configure(engineProfile, engineSensitivity)
                 detectionEnabled?.let { created.setEnabled(it) }

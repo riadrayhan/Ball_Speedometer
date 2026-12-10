@@ -12,7 +12,7 @@ Play. Written for Windows PowerShell on the team's build machine. Paths assume:
 | NDK llvm-readelf | `C:\Android\Sdk\ndk\28.2.13676358\toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-readelf.exe` |
 | bundletool | download `bundletool-all-1.18.x.jar` from <https://github.com/google/bundletool/releases> to `%USERPROFILE%\tools\bundletool.jar` |
 
-Related documents: [PLAY_STORE_LISTING.md](PLAY_STORE_LISTING.md) (store text),
+Related documents: [playconsole file/PLAY_CONSOLE_LISTING.md](../playconsole%20file/PLAY_CONSOLE_LISTING.md) (store text, graphics, screenshots),
 [DATA_SAFETY.md](DATA_SAFETY.md) (Play Console declarations),
 [PRIVACY_POLICY.md](PRIVACY_POLICY.md) (must be hosted at a public URL),
 [ACCURACY_VALIDATION.md](ACCURACY_VALIDATION.md) (must pass before accuracy numbers are published).
@@ -101,7 +101,7 @@ storeFile=$($env:RUNNER_TEMP -replace '\\','/')/upload.jks
 - Tag every uploaded build in git (`v1.0.1+7`). Archive its symbols (section 3.2) under the same
   name.
 - Release notes, 500 characters maximum per language, go in Play Console for en-US and bn-BD. The
-  template is in PLAY_STORE_LISTING.md.
+  template is in `playconsole file/PLAY_CONSOLE_LISTING.md` §10.
 
 ---
 
@@ -287,18 +287,18 @@ On the Android 8–11 and 12+ devices from the matrix:
 
 1. **Create app:** name "Ball Speedometer", default language English (United States) – en-US,
    App, Free. Accept the declarations.
-2. **Store listing:** enter the text from PLAY_STORE_LISTING.md in en-US, then add the Bengali
-   (bn-BD) translation. Upload `store/play_icon_512.png` (512×512 PNG) and
-   `store/feature_graphic_1024x500.png` (1024×500, no transparency), plus the screenshots from
-   the screenshot plan.
-3. **Privacy policy:** publish PRIVACY_POLICY.md at a public HTTPS URL. GitHub Pages or Google
-   Sites both work. The page must be reachable without sign-in, must not be a PDF and must not be
-   geo-blocked. First replace every `[...]` placeholder (developer name, contact email). Enter
-   the URL under App content > Privacy policy and in Store settings.
+2. **Store listing:** run `python tools/store/build_store_assets.py`, then enter the text from
+   `playconsole file/PLAY_CONSOLE_LISTING.md` in en-US and add the Bengali (bn-BD) translation.
+   Upload `playconsole file/graphics/app-icon-512x512.png` (512×512 PNG),
+   `playconsole file/graphics/feature-graphic-1024x500.png` (1024×500, no transparency) and the
+   phone screenshots in `playconsole file/screenshots/phone/`, in file-name order.
+3. **Privacy policy:** it is published by GitHub Pages at
+   https://riadrayhan.github.io/Ball_Speedometer/privacy-policy.html (see `docs/site/README.md`).
+   Enter that URL under App content > Privacy policy and in Store settings.
 4. **App content:** answer every declaration exactly as DATA_SAFETY.md specifies: data safety,
    ads, app access, content rating, target audience, advertising ID, and the financial and health
    features declarations.
-5. **Store settings:** category **Sports**, tags as listed in PLAY_STORE_LISTING.md, contact
+5. **Store settings:** category **Sports**, tags as listed in `playconsole file/PLAY_CONSOLE_LISTING.md` §8, contact
    email (the same one as in the privacy policy).
 
 ## 6. Play App Signing

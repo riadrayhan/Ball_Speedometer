@@ -1,6 +1,7 @@
 package com.riad.ball_speedometer.vision
 
 import android.graphics.Rect
+import android.util.Log
 import com.riad.ball_speedometer.engine.CalPoint
 import com.riad.ball_speedometer.engine.CalibrationResult
 import com.riad.ball_speedometer.engine.EngineConfig
@@ -66,7 +67,12 @@ data class CalibrationOutcome(
  * [process], [flush], [reset] and [release] are serialized with each other; listener callbacks
  * run on the thread that called them.
  */
-class FramePipeline(private val listener: PipelineListener) {
+class FramePipeline(
+    private val listener: PipelineListener,
+    /** Logs a one-line detector summary about once a second (debuggable builds; `adb logcat -s FramePipeline`). */
+    diagnostics: Boolean = false,
+) {
+    private val diag: PipelineDiagnostics? = if (diagnostics) PipelineDiagnostics() else null
 
     private class Settings(val profile: SportProfile, val sensitivity: Double)
 
@@ -205,9 +211,17 @@ class FramePipeline(private val listener: PipelineListener) {
             detectorActive = true
             val profile = armed.settings.profile
             val inside = result.detections.filter { armed.calibration.contains(it.u, it.v, profile) }
-            dispatch(engine.processFrame(frame, inside, result.globalMotion), transform)
+            val events = engine.processFrame(frame, inside, result.globalMotion)
+            dispatch(events, transform)
+            val processingMs = elapsedMs(start)
+            val d = diag
+            if (d != null) {
+                // Debug logging must never cost a frame.
+                runCatching { d.onFrame(frame, armed, result, inside.size, events, engine.isTracking, processingMs, fpsEma) }
+                    .onFailure { Log.w(TAG, "diagnostics failed", it) }
+            }
             listener.onStats(
-                PipelineStats(fpsEma, elapsedMs(start), result.meanBrightness, result.globalMotion, engine.isTracking),
+                PipelineStats(fpsEma, processingMs, result.meanBrightness, result.globalMotion, engine.isTracking),
             )
         }
     }
@@ -339,6 +353,64 @@ class FramePipeline(private val listener: PipelineListener) {
         fpsEma = if (fpsEma <= 0.0) instant else fpsEma + FPS_ALPHA * (instant - fpsEma)
     }
 
+    /** Per-second detector summary for field debugging. Analysis thread only. */
+    private class PipelineDiagnostics {
+        private var windowStartNs = Long.MIN_VALUE
+        private var frames = 0
+        private var procSum = 0.0
+        private var procMax = 0.0
+        private var raw = 0
+        private var inside = 0
+        private var global = 0
+        private var thresholdSum = 0.0
+        private var changedMax = 0.0
+        private var trackingFrames = 0
+        private val events = StringBuilder()
+
+        fun onFrame(
+            frame: FrameInfo, armed: Armed, r: MotionDetector.Result, insideCount: Int,
+            engineEvents: List<EngineEvent>, tracking: Boolean, processingMs: Double, fps: Double,
+        ) {
+            if (windowStartNs == Long.MIN_VALUE) windowStartNs = frame.timestampNs
+            frames++
+            procSum += processingMs
+            procMax = max(procMax, processingMs)
+            raw += r.detections.size
+            inside += insideCount
+            if (r.globalMotion) global++
+            thresholdSum += r.threshold
+            changedMax = max(changedMax, r.changedFraction)
+            if (tracking) trackingFrames++
+            for (e in engineEvents) {
+                when (e) {
+                    is EngineEvent.MeasurementReady -> events.append(" MEASURED %.1fkmh conf=%.2f pts=%d".format(
+                        e.measurement.speedKmh, e.measurement.confidence, e.measurement.pointsUsed,
+                    ))
+                    is EngineEvent.Rejected -> events.append(" REJECTED ${e.reason} (${e.detail})")
+                    is EngineEvent.TrackUpdate -> Unit
+                }
+            }
+            if (frame.timestampNs - windowStartNs < 1_000_000_000L) return
+            Log.d(
+                TAG,
+                LINE.format(
+                        fps, procSum / frames, procMax, r.meanBrightness, frame.exposureNs / 1e6, thresholdSum / frames,
+                        armed.roi.width(), armed.roi.height(), armed.ballMinPx, armed.ballMaxPx,
+                        raw, inside, global, frames, changedMax, trackingFrames, events,
+                    ),
+            )
+            windowStartNs = frame.timestampNs
+            frames = 0; procSum = 0.0; procMax = 0.0; raw = 0; inside = 0; global = 0
+            thresholdSum = 0.0; changedMax = 0.0; trackingFrames = 0
+            events.setLength(0)
+        }
+
+        private companion object {
+            const val LINE = "fps=%.1f proc=%.1f/%.1fms bright=%.0f exp=%.2fms thr=%.1f roi=%dx%d ball=%.1f-%.1fpx " +
+                "blobs=%d inROI=%d global=%d/%d chgMax=%.3f tracking=%d%s"
+        }
+    }
+
     private fun outcomeFor(armed: Armed, transform: FrameTransform, pointsView: List<DoubleArray>): CalibrationOutcome {
         val calibration = armed.calibration
         val profile = armed.settings.profile
@@ -369,6 +441,7 @@ class FramePipeline(private val listener: PipelineListener) {
     }
 
     internal companion object {
+        private const val TAG = "FramePipeline"
         private const val DEFAULT_SENSITIVITY = 0.5
 
         /** Rejection reason for a fitted track whose confidence is below [minConfidence]. */

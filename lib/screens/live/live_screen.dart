@@ -12,7 +12,6 @@ import '../../core/units.dart';
 import '../../models/calibration.dart';
 import '../../models/camera_info.dart';
 import '../../models/measurement.dart';
-import '../../models/speed_event.dart';
 import '../../models/sport.dart';
 import '../../services/announcer.dart';
 import '../../services/fake_speed_channel.dart';
@@ -31,7 +30,8 @@ import 'live_states.dart';
 import 'live_strings.dart';
 
 /// Live camera measurement for [sport]: an immersive landscape camera view
-/// with calibration, real-time tracking and the result moment.
+/// with calibration, then a measuring view that shows only the ball track and
+/// the speed meter.
 class LiveScreen extends StatefulWidget {
   const LiveScreen({super.key, required this.sport});
 
@@ -50,7 +50,6 @@ class _LiveScreenState extends State<LiveScreen> {
   /// The preview waits for landscape so the camera binds with the final view
   /// size; after this it starts in whatever shape the window has.
   static const Duration _orientationFallback = Duration(milliseconds: 1200);
-  static const Duration _summaryHold = Duration(seconds: 8);
 
   late final LiveSessionController _controller;
   late final bool _demo;
@@ -62,11 +61,6 @@ class _LiveScreenState extends State<LiveScreen> {
   bool _previewAllowed = false;
   Timer? _orientationTimer;
   Size? _reportedBox;
-  int _seenCalibrationSerial = 0;
-  int _seenResultSerial = 0;
-  bool _summaryVisible = false;
-  Timer? _summaryTimer;
-  bool _panelCollapsed = false;
   bool _dragging = false;
   bool _navigating = false;
 
@@ -85,7 +79,7 @@ class _LiveScreenState extends State<LiveScreen> {
       settings: context.read<SettingsController>(),
       history: context.read<HistoryController>(),
       announcer: context.read<Announcer>(),
-    )..addListener(_onControllerChanged);
+    );
     unawaited(SystemChrome.setPreferredOrientations(_landscape));
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
     _orientationTimer = Timer(_orientationFallback, () {
@@ -97,34 +91,10 @@ class _LiveScreenState extends State<LiveScreen> {
   @override
   void dispose() {
     _orientationTimer?.cancel();
-    _summaryTimer?.cancel();
-    _controller
-      ..removeListener(_onControllerChanged)
-      ..dispose();
+    _controller.dispose();
     unawaited(SystemChrome.setPreferredOrientations(const <DeviceOrientation>[DeviceOrientation.portraitUp]));
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     super.dispose();
-  }
-
-  void _onControllerChanged() {
-    if (!mounted) return;
-    final int serial = _controller.calibrationSerial;
-    final int results = _controller.resultSerial;
-    if (serial != _seenCalibrationSerial) {
-      _seenCalibrationSerial = serial;
-      _summaryTimer?.cancel();
-      _summaryTimer = Timer(_summaryHold, _hideSummary);
-      setState(() => _summaryVisible = true);
-    } else if (_summaryVisible && (!_controller.phase.isMeasuring || results != _seenResultSerial)) {
-      // The first result takes the stage.
-      _hideSummary();
-    }
-    _seenResultSerial = results;
-  }
-
-  void _hideSummary() {
-    _summaryTimer?.cancel();
-    if (mounted && _summaryVisible) setState(() => _summaryVisible = false);
   }
 
   // ----------------------------------------------------------------- actions
@@ -142,30 +112,11 @@ class _LiveScreenState extends State<LiveScreen> {
     await settings.setCurrentPlayer(pick.name);
   }
 
+  /// The session sheet shows the new name on the row, so no snack bar is needed.
   Future<void> _tagPlayer(Measurement m) async {
-    final L10n l10n = L10n.of(context);
-    final PlayerPick? pick = await showLivePlayerPicker(context, selected: m.playerName, title: l10n.liveTagPlayer);
+    final PlayerPick? pick = await showLivePlayerPicker(context, selected: m.playerName, title: L10n.of(context).liveTagPlayer);
     if (pick == null || !mounted) return;
     await _controller.tagPlayer(m.id, pick.name);
-    if (!mounted) return;
-    final String? name = pick.name;
-    _showSnack(name == null ? l10n.liveTagCleared : l10n.liveTaggedAs(name));
-  }
-
-  Future<void> _discard(Measurement m) async {
-    final L10n l10n = L10n.of(context);
-    final Measurement? removed = await _controller.discard(m.id);
-    if (removed == null || !mounted) return;
-    _showSnack(
-      l10n.liveDiscarded,
-      action: SnackBarAction(label: l10n.undo, onPressed: () => unawaited(_controller.undoDiscard())),
-    );
-  }
-
-  void _showSnack(String text, {SnackBarAction? action}) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text), action: action));
   }
 
   Future<void> _editDistance() async {
@@ -193,8 +144,10 @@ class _LiveScreenState extends State<LiveScreen> {
         controller: _controller,
         unit: unit,
         headline: headline,
+        onPickPlayer: () => unawaited(_pickCurrentPlayer()),
         onTag: (Measurement m) => unawaited(_tagPlayer(m)),
-        onDiscard: (Measurement m) => unawaited(_discard(m)),
+        // The sheet offers its own undo.
+        onDiscard: (Measurement m) => unawaited(_controller.discard(m.id)),
       );
 
   void _addPoint(Offset p, bool haptics) {
@@ -216,6 +169,20 @@ class _LiveScreenState extends State<LiveScreen> {
     return aspect > screenAspect
         ? Size(screen.width, screen.width / aspect)
         : Size(screen.height * aspect, screen.height);
+  }
+
+  /// Screen bounds of view-normalized [points] in the preview [box], which is centred on the screen.
+  static Rect _screenRect(List<Offset> points, Size screen, Size box) {
+    double l = double.infinity, t = double.infinity, r = double.negativeInfinity, b = double.negativeInfinity;
+    for (final Offset p in points) {
+      l = math.min(l, p.dx);
+      t = math.min(t, p.dy);
+      r = math.max(r, p.dx);
+      b = math.max(b, p.dy);
+    }
+    final double dx = (screen.width - box.width) / 2;
+    final double dy = (screen.height - box.height) / 2;
+    return Rect.fromLTRB(dx + l * box.width, dy + t * box.height, dx + r * box.width, dy + b * box.height);
   }
 
   void _reportBox(Size box) {
@@ -297,7 +264,14 @@ class _LiveScreenState extends State<LiveScreen> {
     final bool calibrating = phase == LivePhase.calibrating;
     final bool measuring = phase.isMeasuring;
     final bool cameraUi = calibrating || measuring;
-    final _Frame frame = _Frame(size: size, safe: safe, landscape: landscape);
+    final List<Offset> roi = c.calibration?.roi ?? const <Offset>[];
+    final _Frame frame = _Frame(
+      size: size,
+      safe: safe,
+      landscape: landscape,
+      // Keep the meter off the detection band so the ball's track stays visible.
+      avoid: showPreview && measuring && roi.length >= 3 ? _screenRect(roi, size, box) : null,
+    );
 
     return Stack(
       children: <Widget>[
@@ -338,17 +312,12 @@ class _LiveScreenState extends State<LiveScreen> {
           child: _fadeWhileDragging(
             LiveTopBar(
               sport: widget.sport,
-              playerName: s.currentPlayer,
               demo: _demo,
-              stats: cameraUi ? c.stats : null,
-              lighting: s.lighting,
+              // Setup feedback while placing the marks; the measuring view keeps only the meter.
+              stats: calibrating ? c.stats : null,
+              showSport: !measuring,
               onBack: _back,
-              onPlayer: phase == LivePhase.permission || phase == LivePhase.cameraError
-                  ? null
-                  : () => unawaited(_pickCurrentPlayer()),
               onOptions: cameraUi ? () => unawaited(_openOptions()) : null,
-              torchOn: c.torchOn,
-              onTorch: cameraUi && c.torchAvailable ? () => unawaited(c.toggleTorch()) : null,
             ),
           ),
         ),
@@ -478,7 +447,8 @@ class _LiveScreenState extends State<LiveScreen> {
   }
 
   String? _calibrationSecondary(L10n l10n) {
-    final LiveNotice? notice = _controller.notice;
+    final LiveSessionController c = _controller;
+    final LiveNotice? notice = c.notice;
     if (notice != null) {
       switch (notice.kind) {
         case LiveNoticeKind.zoomChanged:
@@ -493,189 +463,127 @@ class _LiveScreenState extends State<LiveScreen> {
           break;
       }
     }
-    return _controller.points.isEmpty ? l10n.liveFrameTip : null;
+    // Re-placing the marks after a setup with a problem: say what to fix here, not over the meter.
+    final CalibrationResult? previous = c.isRecalibrating ? c.calibration : null;
+    if (previous != null && previous.warnings.isNotEmpty) return l10n.liveCalibrationWarning(previous.warnings.first);
+    return c.points.isEmpty ? l10n.liveFrameTip : null;
   }
 
+  /// The measuring view: the ball track (in the preview), the speed meter, and two
+  /// icon-only controls: recalibrate and, when the camera has a problem, a warning icon.
   List<Widget> _measuringHud(BuildContext context, L10n l10n, _Frame f, AppSettings s) {
     final LiveSessionController c = _controller;
     final LivePhase phase = c.phase;
-    final Measurement? result = c.lastResult;
     final Rect panel = f.panelRect;
-    final bool collapsed = _panelCollapsed;
-    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
-    // Area left of (landscape) or above (portrait) the panel.
-    final double areaRight = collapsed || !f.landscape ? f.right : f.size.width - panel.left + 12;
-    final double areaBottom = f.landscape || collapsed ? f.bottom : f.size.height - panel.top + 12;
-    final (IconData icon, String text, HudTone tone) = _status(l10n, s);
-    final BallSizeVerdict? verdict = c.ballSizeVerdict;
-    final CalibrationResult? calibration = c.calibration;
-
+    // In portrait a meter along the bottom edge pushes the two controls above it.
+    final bool meterAtBottom = !f.landscape && panel.bottom >= f.size.height - f.bottom - 1;
+    final double controlsBottom = meterAtBottom ? f.size.height - panel.top + 12 : f.bottom;
     return <Widget>[
-      if (collapsed)
-        Positioned(
-          top: f.hudTop,
-          right: f.right,
-          child: CollapsedSpeedChip(
-            valueKmh: result?.headlineKmh(s.headlineSpeed),
-            unit: s.unit,
-            onExpand: () => setState(() => _panelCollapsed = false),
-          ),
-        )
-      else
-        Positioned.fromRect(
-          rect: panel,
-          child: LiveGaugePanel(
-            sport: widget.sport,
-            unit: s.unit,
-            headline: s.headlineSpeed,
-            result: result,
-            armed: phase != LivePhase.tracking,
-            tracking: phase == LivePhase.tracking,
-            personalBest: phase == LivePhase.result && c.lastResultIsPersonalBest,
-            stats: c.sessionStats,
-            recent: c.recentResults,
-            onCollapse: () => setState(() => _panelCollapsed = true),
-            onOpenSession: c.session.isEmpty ? null : () => unawaited(_openSession(s.unit, s.headlineSpeed)),
-          ),
+      AnimatedPositioned.fromRect(
+        duration: AppMotion.slow,
+        curve: Curves.easeOutCubic,
+        rect: panel,
+        child: LiveGaugePanel(
+          sport: widget.sport,
+          unit: s.unit,
+          headline: s.headlineSpeed,
+          result: c.lastResult,
+          caption: _gaugeCaption(l10n, s),
+          tracking: phase == LivePhase.tracking,
+          personalBest: phase == LivePhase.result && c.lastResultIsPersonalBest,
+          onTap: () => unawaited(_openSession(s.unit, s.headlineSpeed)),
         ),
-      if (phase == LivePhase.result && result != null && !reduceMotion)
-        Positioned(
-          left: f.left,
-          right: areaRight,
-          top: f.hudTop,
-          bottom: areaBottom + 112,
-          child: ResultBurst(
-            key: ValueKey<int>(c.resultSerial),
-            serial: c.resultSerial,
-            valueKmh: result.headlineKmh(s.headlineSpeed),
-            unit: s.unit,
-            category: widget.sport.paceCategory(result.headlineKmh(s.headlineSpeed)).label(l10n),
-            categoryColor: widget.sport.paceCategory(result.headlineKmh(s.headlineSpeed)).color,
-            personalBest: c.lastResultIsPersonalBest,
-          ),
-        ),
-      if (_summaryVisible && calibration != null)
-        Positioned(
-          top: f.hudTop,
-          left: f.left,
-          right: areaRight,
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: CalibrationSummaryCard(result: calibration, onDismiss: _hideSummary),
-            ),
-          ),
-        ),
+      ),
       Positioned(
         left: f.left,
-        right: areaRight,
-        bottom: areaBottom,
-        child: Column(
+        bottom: controlsBottom,
+        child: Row(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: LiveStatusLine(icon: icon, text: text, tone: tone),
+            HudIconButton(
+              icon: Icons.straighten_rounded,
+              tooltip: l10n.liveRecalibrate,
+              dot: _setupDot(c.calibration),
+              onPressed: c.beginRecalibration,
             ),
-            const SizedBox(height: AppSpacing.sm),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: <Widget>[
-                if (phase != LivePhase.result || result == null)
-                  HudActionButton(
-                    icon: Icons.straighten_rounded,
-                    label: l10n.liveRecalibrate,
-                    dot: verdict == null ? null : verdictColor(verdict),
-                    onPressed: c.beginRecalibration,
-                  )
-                else ...<Widget>[
-                  HudActionButton(
-                    icon: Icons.person_add_alt_1_rounded,
-                    label: l10n.liveTagPlayer,
-                    color: AppColors.accentCyan,
-                    onPressed: () => unawaited(_tagPlayer(result)),
-                  ),
-                  HudActionButton(
-                    icon: Icons.delete_outline_rounded,
-                    label: l10n.liveDiscard,
-                    onPressed: () => unawaited(_discard(result)),
-                  ),
-                ],
-              ],
-            ),
+            const SizedBox(width: AppSpacing.sm),
+            LiveConditionBadge(stats: c.stats),
           ],
         ),
       ),
     ];
   }
 
-  /// Status-line content for the measuring phases: a notice first, then the
-  /// phase, then camera conditions.
-  (IconData, String, HudTone) _status(L10n l10n, AppSettings s) {
+  /// One or two words inside the meter: what it is doing, or the pace of the last result.
+  String _gaugeCaption(L10n l10n, AppSettings s) {
     final LiveSessionController c = _controller;
+    if (c.phase == LivePhase.tracking) return l10n.liveGaugeTracking;
     final LiveNotice? notice = c.notice;
-    if (notice != null) {
-      switch (notice.kind) {
-        case LiveNoticeKind.rejected:
-          final String reason = RejectedEvent(reason: notice.code ?? '', detail: '').message(l10n);
-          return (Icons.info_outline_rounded, '${l10n.liveNotMeasuredPrefix}: $reason', HudTone.warning);
-        case LiveNoticeKind.unreadable:
-          return (Icons.info_outline_rounded, l10n.liveUnreadable, HudTone.warning);
-        case LiveNoticeKind.calibrationRestored:
-          return (Icons.restore_rounded, l10n.liveCalibrationRestored, HudTone.neutral);
-        case LiveNoticeKind.zoomChanged:
-        case LiveNoticeKind.layoutChanged:
-        case LiveNoticeKind.calibrationLost:
-          break;
-      }
-    }
+    if (notice?.kind == LiveNoticeKind.rejected) return hudCaps(l10n, l10n.liveNotMeasuredShort(notice?.code));
+    if (notice?.kind == LiveNoticeKind.unreadable) return hudCaps(l10n, l10n.liveNotMeasuredPrefix);
     final Measurement? result = c.lastResult;
-    switch (c.phase) {
-      case LivePhase.tracking:
-        return (Icons.track_changes_rounded, l10n.liveTracking, HudTone.good);
-      case LivePhase.result when result != null:
-        final String speed = formatSpeed(result.headlineKmh(s.headlineSpeed), s.unit, l10n);
-        if (result.warnings.isNotEmpty) {
-          return (
-            Icons.warning_amber_rounded,
-            '${l10n.liveSavedResult(speed)} · ${MeasurementWarnings.message(result.warnings.first, l10n)}',
-            HudTone.warning,
-          );
-        }
-        return (Icons.check_circle_rounded, l10n.liveSavedResult(speed), HudTone.good);
-      case LivePhase.initializing:
-      case LivePhase.permission:
-      case LivePhase.cameraError:
-      case LivePhase.calibrating:
-      case LivePhase.ready:
-      case LivePhase.result:
-        break;
-    }
-    final CameraStats? stats = c.stats;
-    if (stats != null && stats.shake) return (Icons.vibration_rounded, l10n.liveHoldStill, HudTone.danger);
-    if (stats != null && stats.tooDark) return (Icons.dark_mode_outlined, l10n.liveTooDark, HudTone.warning);
-    if (stats != null && stats.lowFps) return (Icons.speed_rounded, l10n.liveLowFps, HudTone.warning);
-    return (widget.sport.icon, l10n.liveReady(widget.sport), HudTone.neutral);
+    if (result != null) return hudCaps(l10n, widget.sport.paceCategory(result.headlineKmh(s.headlineSpeed)).label(l10n));
+    return l10n.liveGaugeReady;
+  }
+
+  /// Dot on the recalibrate button when the setup makes detection unlikely (red) or harder (amber).
+  static Color? _setupDot(CalibrationResult? calibration) {
+    if (calibration == null) return null;
+    final BallSizeVerdict verdict = BallSizeVerdict.fromPixels(calibration.ballSizePx);
+    if (verdict == BallSizeVerdict.poor) return verdictColor(verdict);
+    if (verdict == BallSizeVerdict.fair || calibration.warnings.isNotEmpty) return verdictColor(BallSizeVerdict.fair);
+    return null;
   }
 }
 
-/// Screen insets and the speed panel's rectangle for the current shape.
+/// Screen insets and the speed meter's rectangle for the current shape.
 class _Frame {
-  _Frame({required this.size, required EdgeInsets safe, required this.landscape})
+  _Frame({required this.size, required EdgeInsets safe, required this.landscape, Rect? avoid})
       : top = safe.top + 8,
         left = safe.left + 12,
         right = safe.right + 12,
         bottom = safe.bottom + 12 {
     hudTop = top + 48 + 8;
+    final Rect area = Rect.fromLTRB(
+      left,
+      hudTop,
+      math.max(left, size.width - right),
+      math.max(hudTop, size.height - bottom),
+    );
     if (landscape) {
-      final double width = math.min(math.max(size.width * 0.36, 220.0), math.min(380.0, size.width * 0.5));
-      panelRect = Rect.fromLTRB(size.width - right - width, hudTop, size.width - right, size.height - bottom);
+      // A square meter on the right, as large as the height allows, leaving most of the view to the camera.
+      final double side = math.min(math.min(area.height, size.width * 0.42), _maxMeter);
+      panelRect = _place(area, side, const <Alignment>[Alignment.centerRight, Alignment.bottomRight, Alignment.topRight], avoid);
     } else {
-      final double height = math.min(math.max(size.height * 0.38, 200.0), math.min(340.0, size.height * 0.5));
-      panelRect = Rect.fromLTRB(left, size.height - bottom - height, size.width - right, size.height - bottom);
+      final double side = math.min(math.min(area.width, area.height * 0.55), _maxMeter);
+      panelRect = _place(area, side, const <Alignment>[Alignment.bottomCenter, Alignment.topCenter], avoid);
+    }
+  }
+
+  static const double _maxMeter = 420;
+  static const double _minMeter = 160;
+
+  /// The largest square meter (down to 60%) at one of [anchors] that stays clear of [avoid];
+  /// when none does, the placement that covers the least of it.
+  static Rect _place(Rect area, double maxSide, List<Alignment> anchors, Rect? avoid) {
+    Rect at(Alignment anchor, double side) => anchor.inscribe(Size.square(side), area);
+    if (avoid == null || maxSide <= 0) return at(anchors.first, maxSide);
+    final Rect band = avoid.inflate(8);
+    final double minSide = math.min(maxSide, math.max(_minMeter, maxSide * 0.6));
+    Rect best = at(anchors.first, maxSide);
+    double bestCovered = double.infinity;
+    for (double side = maxSide; ; side = math.max(minSide, side - 12)) {
+      for (final Alignment anchor in anchors) {
+        final Rect rect = at(anchor, side);
+        final Rect hit = rect.intersect(band);
+        final double covered = hit.width > 0 && hit.height > 0 ? hit.width * hit.height : 0;
+        if (covered == 0) return rect;
+        if (covered < bestCovered) {
+          best = rect;
+          bestCovered = covered;
+        }
+      }
+      if (side <= minSide) return best;
     }
   }
 

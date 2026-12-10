@@ -451,7 +451,12 @@ class _PlayerFilterButton extends StatelessWidget {
             foregroundColor: active ? AppColors.accent : AppColors.text,
             backgroundColor: active ? AppColors.accent.withValues(alpha: 0.10) : null,
             side: BorderSide(color: active ? AppColors.accent.withValues(alpha: 0.6) : AppColors.outline),
-            textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            // The theme's body family, like the other chips (the bare style left it to the platform).
+            textStyle: TextStyle(
+              fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxWidth),

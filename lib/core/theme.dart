@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+// Newer Flutter SDKs no longer re-export the Cupertino transition from material.
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 

@@ -5,6 +5,11 @@
          The release build has NO internet permission. -->
     <uses-permission android:name="android.permission.CAMERA" />
 
+    <!-- Media3 declares these for streaming playback. The app only reads imported video files
+         with its extractors (no player, no network), so neither is needed. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
+
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />

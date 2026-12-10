@@ -93,7 +93,8 @@ lib/
   screens/   onboarding, home, live, video_analysis, history, measurement_detail,
              settings, setup_guide
 test/        Dart unit + widget tests
-docs/        ARCHITECTURE.md, RELEASE.md, PRIVACY_POLICY.md, PLAY_STORE_LISTING.md
+docs/        ARCHITECTURE.md, RELEASE.md, PRIVACY_POLICY.md, TERMS_OF_USE.md
+playconsole file/   Play Console listing text, icon, feature graphic, screenshots
 ```
 
 ## 3. Coordinate systems (critical — read before touching geometry)
@@ -262,6 +263,10 @@ Engine behaviour requirements (enforced by tests):
 - After a measurement, a cooldown suppresses new measurements (rebounds,
   ball returned by the keeper).
 - Directional profiles reject tracks moving from the last marker toward the first.
+- An unconfirmed track that still moved like a ball reports why (`Rejected`):
+  `tooFewPoints` / `shortSpan`, or `tooSlow` when a clean ball track (enough
+  points, ≥ 2 m, compact blobs) ran at 0.5–0.85 × the profile minimum, such as
+  a gentle test throw. Anything else unconfirmed stays silent.
 - Deterministic: same inputs → same outputs.
 
 Accuracy test matrix (synthetic 3-D pinhole camera simulation in `src/test`):

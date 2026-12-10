@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:ball_speedometer/core/l10n.dart';
 import 'package:ball_speedometer/models/camera_info.dart';
 import 'package:ball_speedometer/models/measurement.dart';
+import 'package:ball_speedometer/models/speed_event.dart';
 import 'package:ball_speedometer/models/sport.dart';
+import 'package:ball_speedometer/screens/live/live_hud.dart';
 import 'package:ball_speedometer/screens/live/live_screen.dart';
 import 'package:ball_speedometer/services/fake_speed_channel.dart';
 import 'package:ball_speedometer/services/settings_store.dart';
 import 'package:ball_speedometer/widgets/camera_preview_view.dart';
+import 'package:ball_speedometer/widgets/track_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,6 +42,19 @@ List<MethodCall> _recordPlatformCalls(WidgetTester tester) {
   });
   addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
   return calls;
+}
+
+Future<void> _calibrate(WidgetTester tester, {String confirm = 'Confirm'}) async {
+  await _tapMark(tester, DemoScene.markStart);
+  await _tapMark(tester, DemoScene.markEnd);
+  await tester.tap(find.text(confirm));
+  await _settle(tester);
+}
+
+/// Opens the session sheet by tapping the speed meter.
+Future<void> _openSession(WidgetTester tester) async {
+  await tester.tap(find.byType(LiveGaugePanel));
+  await _settle(tester);
 }
 
 Future<Map<String, Object?>?> _deliver(WidgetTester tester, FakeSpeedChannel channel) async {
@@ -75,35 +92,45 @@ void main() {
     await _settle(tester);
     expect(h.channel.detectionEnabled, isTrue);
     expect(h.channel.calibrationPoints, hasLength(2));
-    expect(find.text('Ready — bowl when set'), findsOneWidget);
-    expect(find.text('Calibrated'), findsOneWidget);
-    expect(find.text('Recalibrate'), findsOneWidget);
+    // The measuring view is the meter, the track and two icons: no instructions, no setup text.
+    expect(find.byType(LiveGaugePanel), findsOneWidget);
+    expect(find.text('READY'), findsOneWidget);
+    expect(find.byTooltip('Recalibrate'), findsOneWidget);
+    expect(find.text("Tap the base of the batter's stumps"), findsNothing);
+    expect(find.text('Cricket bowling'), findsNothing);
+    expect(find.byType(LiveStatusPill), findsNothing);
 
     final Future<Map<String, Object?>?> delivery = h.channel.emitDemoDelivery();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Tracking…'), findsOneWidget);
+    expect(find.text('TRACKING'), findsOneWidget);
     await _settle(tester, const Duration(seconds: 2));
     expect(await delivery, isNotNull);
     await tester.pump();
 
     expect(h.history.length, 1);
     final Measurement m = h.history.items.single;
-    expect(find.textContaining('Saved ·'), findsOneWidget);
-    expect(find.text('Tag player'), findsOneWidget);
     expect(h.speech.spoken, hasLength(1));
-    expect(find.bySemanticsLabel(RegExp('^Speed: ')), findsWidgets);
+    expect(find.bySemanticsLabel(RegExp('^Speed: [0-9]')), findsOneWidget);
+    expect(find.text('READY'), findsNothing, reason: 'the meter names the pace of the result');
 
-    await tester.tap(find.text('Discard'));
+    // Tag and discard live behind the meter, in the session sheet.
+    await _openSession(tester);
+    expect(find.text('This session'), findsOneWidget);
+    expect(find.byTooltip('Tag player'), findsOneWidget);
+    await tester.tap(find.byTooltip('Discard'));
     await _settle(tester);
     expect(h.history.isEmpty, isTrue);
     expect(find.text('Result discarded'), findsOneWidget);
     await tester.tap(find.text('Undo'));
     await _settle(tester);
     expect(h.history.byId(m.id), isNotNull);
+    Navigator.of(tester.element(find.text('This session'))).pop();
+    await _settle(tester);
 
-    // After the result moment the screen is armed again.
+    // After the result moment the meter is armed again and keeps the last value.
     await _settle(tester, const Duration(seconds: 5));
-    expect(find.text('Ready — bowl when set'), findsOneWidget);
+    expect(find.text('TRACKING'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('^Speed: [0-9]')), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     expect(h.channel.cameraRunning, isFalse);
@@ -143,18 +170,18 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('বোলারের প্রান্তের স্টাম্পের গোড়ায় ট্যাপ করুন'), findsOneWidget);
 
-    await _tapMark(tester, DemoScene.markStart);
-    await _tapMark(tester, DemoScene.markEnd);
-    await tester.tap(find.text('নিশ্চিত করুন'));
-    await _settle(tester);
+    await _calibrate(tester, confirm: 'নিশ্চিত করুন');
     expect(tester.takeException(), isNull);
-    expect(find.text('প্রস্তুত — এবার বল করুন'), findsOneWidget);
+    expect(find.text('প্রস্তুত'), findsOneWidget);
 
     await _deliver(tester, h.channel);
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(h.history.length, 1);
-    expect(find.text('বাদ দিন'), findsOneWidget);
+    await _openSession(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.byTooltip('বাদ দিন'), findsOneWidget);
+    Navigator.of(tester.element(find.text('এই সেশন'))).pop();
 
     await _settle(tester, const Duration(seconds: 5));
     expect(tester.takeException(), isNull);
@@ -204,22 +231,24 @@ void main() {
     expect(h.channel.cameraConfig.targetFps, 30);
   });
 
-  testWidgets('the player chip picks or adds the current player', (WidgetTester tester) async {
+  testWidgets('the session sheet picks or adds the current player', (WidgetTester tester) async {
     final TestHarness h = TestHarness();
     addTearDown(h.dispose);
     await h.pump(tester, const LiveScreen(sport: Sport.cricketBowling));
     await _settle(tester);
-    await tester.tap(find.bySemanticsLabel('Player: No player. Change player'));
+    await _calibrate(tester);
+    await _openSession(tester);
+    expect(find.text('No results yet'), findsOneWidget);
+    await tester.tap(find.text('Player'));
     await _settle(tester);
     expect(find.text('Choose player'), findsOneWidget);
-    expect(find.text('No player'), findsOneWidget, reason: 'the "none" option of the picker');
     await tester.enterText(find.byType(TextField), 'Shakib');
     await tester.pump();
     await tester.tap(find.text('Add'));
     await _settle(tester);
     expect(h.settings.players, <String>['Shakib']);
     expect(h.settings.currentPlayer, 'Shakib');
-    expect(find.text('Shakib'), findsOneWidget);
+    expect(find.text('Shakib'), findsOneWidget, reason: 'the sheet shows the new current player');
   });
 
   testWidgets('dragging a handle moves its mark without the finger covering it', (WidgetTester tester) async {
@@ -258,20 +287,65 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a rejected track shows its reason in the status line', (WidgetTester tester) async {
+  testWidgets('the meter moves off the detection band so the ball track stays visible', (WidgetTester tester) async {
     final TestHarness h = TestHarness();
     addTearDown(h.dispose);
     await h.pump(tester, const LiveScreen(sport: Sport.cricketBowling));
     await _settle(tester);
-    await _tapMark(tester, DemoScene.markStart);
-    await _tapMark(tester, DemoScene.markEnd);
-    await tester.tap(find.text('Confirm'));
+    await _calibrate(tester);
+
+    final Rect preview = tester.getRect(find.byType(CameraPreviewView));
+    final List<Offset> roi = tester
+        .widget<TrackOverlay>(find.byWidgetPredicate((Widget w) => w is TrackOverlay && w.roi.isNotEmpty))
+        .roi;
+    final Rect band = Rect.fromPoints(
+      preview.topLeft + Offset(roi.map((Offset p) => p.dx).reduce(math.min) * preview.width, roi.map((Offset p) => p.dy).reduce(math.min) * preview.height),
+      preview.topLeft + Offset(roi.map((Offset p) => p.dx).reduce(math.max) * preview.width, roi.map((Offset p) => p.dy).reduce(math.max) * preview.height),
+    );
+    final Rect meter = tester.getRect(find.byType(LiveGaugePanel));
+    expect(meter.overlaps(band), isFalse, reason: 'meter $meter covers the band $band');
+    expect(meter.width, greaterThanOrEqualTo(160));
+  });
+
+  testWidgets('a rejected track names the reason in the meter for a moment', (WidgetTester tester) async {
+    final TestHarness h = TestHarness();
+    addTearDown(h.dispose);
+    await h.pump(tester, const LiveScreen(sport: Sport.cricketBowling));
     await _settle(tester);
+    await _calibrate(tester);
 
     h.channel.emitDemoRejection();
     await _settle(tester);
-    expect(find.text('Not measured: Too slow to be a ball in play.'), findsOneWidget);
+    expect(find.text('TOO SLOW'), findsOneWidget);
+    expect(find.textContaining('ball in play'), findsNothing, reason: 'no explanations over the camera');
     await _settle(tester, const Duration(seconds: 5));
-    expect(find.text('Ready — bowl when set'), findsOneWidget);
+    expect(find.text('READY'), findsOneWidget);
+
+    h.channel.emitDemoRejection(reason: RejectedEvent.wrongDirection);
+    await _settle(tester);
+    expect(find.text('WRONG WAY'), findsOneWidget);
+    await _settle(tester, const Duration(seconds: 5));
+
+    h.channel.emitDemoRejection(reason: 'somethingNew');
+    await _settle(tester);
+    expect(find.text('NOT MEASURED'), findsOneWidget);
+  });
+
+  testWidgets('recalibrating after a setup with a warning names the problem in the setup banner', (WidgetTester tester) async {
+    final TestHarness h = TestHarness();
+    addTearDown(h.dispose);
+    await h.pump(tester, const LiveScreen(sport: Sport.cricketBowling));
+    await _settle(tester);
+    // Marks close together: the fake reports the ball as small and the baseline as short.
+    await _tapMark(tester, const Offset(0.45, 0.7));
+    await _tapMark(tester, const Offset(0.55, 0.7));
+    await tester.tap(find.text('Confirm'));
+    await _settle(tester);
+    expect(find.byType(LiveGaugePanel), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Recalibrate'));
+    await _settle(tester);
+    expect(find.byType(LiveGaugePanel), findsNothing);
+    expect(find.textContaining('zoom in'), findsOneWidget);
   });
 }

@@ -1,33 +1,17 @@
 import '../../core/l10n.dart';
 import '../../models/calibration.dart';
+import '../../models/speed_event.dart';
 import '../../models/sport.dart';
 import '../../state/live_session_controller.dart';
 
 /// Strings of the live camera screen.
 extension LiveStrings on L10n {
-  // ------------------------------------------------------------- status line
+  // --------------------------------------------------------- status / meter
 
   String get liveStartingCamera => t('Starting camera…', 'ক্যামেরা চালু হচ্ছে…');
 
-  String liveReady(Sport sport) => switch (sport) {
-        Sport.cricketBowling => t('Ready — bowl when set', 'প্রস্তুত — এবার বল করুন'),
-        Sport.cricketThrow => t('Ready — throw when set', 'প্রস্তুত — এবার থ্রো করুন'),
-        Sport.footballKick => t('Ready — kick when set', 'প্রস্তুত — এবার কিক নিন'),
-        Sport.custom => t('Ready — go when set', 'প্রস্তুত — এবার শুরু করুন'),
-      };
-
-  String get liveTracking => t('Tracking…', 'বল ট্র্যাক হচ্ছে…');
-  String liveSavedResult(String speed) => t('Saved · $speed', 'সংরক্ষিত · $speed');
   String get liveHoldStill => t('Hold the phone still', 'ফোনটি স্থির রাখুন');
   String get liveTooDark => t('Too dark: find more light', 'আলো খুব কম: আরও আলোতে যান');
-  String get liveLowFps => t(
-        'Low frame rate: fast balls are less precise',
-        'ফ্রেম রেট কম: দ্রুত বলের মাপ কম নির্ভুল হবে',
-      );
-  String get liveUnreadable => t(
-        'That one could not be read. Try again.',
-        'এটি পড়া যায়নি। আবার চেষ্টা করুন।',
-      );
   String get liveZoomCleared => t(
         'Zoom changed: tap the marks again',
         'জুম বদলেছে: চিহ্নগুলোতে আবার ট্যাপ করুন',
@@ -36,15 +20,21 @@ extension LiveStrings on L10n {
         'The view changed shape: tap the marks again',
         'দৃশ্যের আকার বদলেছে: চিহ্নগুলোতে আবার ট্যাপ করুন',
       );
-  String get liveCalibrationRestored => t(
-        'Setup restored. Recalibrate if the phone moved.',
-        'আগের সেটআপ ফিরিয়ে আনা হয়েছে। ফোন নড়ে থাকলে আবার ক্যালিব্রেট করুন।',
-      );
   String get liveCalibrationLost => t(
         'The setup could not be restored: confirm the marks again',
         'সেটআপ ফিরিয়ে আনা যায়নি: চিহ্নগুলো আবার নিশ্চিত করুন',
       );
   String get liveNotMeasuredPrefix => t('Not measured', 'মাপা যায়নি');
+
+  /// A few words inside the meter on why the last ball was not measured ([RejectedEvent] reason).
+  String liveNotMeasuredShort(String? reason) => switch (reason) {
+        RejectedEvent.tooSlow => t('Too slow', 'খুব ধীর'),
+        RejectedEvent.tooFast => t('Too fast', 'খুব দ্রুত'),
+        RejectedEvent.wrongDirection => t('Wrong way', 'উল্টো দিকে'),
+        RejectedEvent.tooFewPoints || RejectedEvent.shortSpan => t('Seen too briefly', 'খুব অল্প দেখা গেছে'),
+        RejectedEvent.poorFit => t('Unclear path', 'পথ অস্পষ্ট'),
+        _ => liveNotMeasuredPrefix,
+      };
 
   // ---------------------------------------------------------------- top bar
 
@@ -56,28 +46,17 @@ extension LiveStrings on L10n {
   String get liveCameraOptions => t('Camera options', 'ক্যামেরা অপশন');
   String get liveSteady => t('Steady', 'স্থির');
   String get liveShaking => t('Shaking', 'নড়ছে');
-  String get liveShutterAuto => t('Auto', 'অটো');
   String liveStatusSemantics(String light, String steady) =>
       t('Camera: $light, $steady', 'ক্যামেরা: $light, $steady');
   String get liveLightGood => t('Good light', 'আলো ভালো');
   String get liveLightLow => t('Low light', 'আলো কম');
   String get liveLightTooDark => t('Too dark', 'খুব অন্ধকার');
-  String get liveTorchOn => t('Turn flash on', 'ফ্ল্যাশ চালু করুন');
-  String get liveTorchOff => t('Turn flash off', 'ফ্ল্যাশ বন্ধ করুন');
-  String livePlayerChipSemantics(String name) =>
-      t('Player: $name. Change player', 'খেলোয়াড়: $name। খেলোয়াড় বদলান');
   String get liveChoosePlayer => t('Choose player', 'খেলোয়াড় বাছাই করুন');
 
   // ------------------------------------------------------------------ panel
 
   String get liveGaugeReady => t('READY', 'প্রস্তুত');
   String get liveGaugeTracking => t('TRACKING', 'ট্র্যাকিং');
-  String get liveGaugeCalibrate => t('CALIBRATE', 'ক্যালিব্রেট');
-  String get liveMarginPlaceholder => t(
-        'Each result shows its ± margin',
-        'প্রতিটি ফলাফলে ± ত্রুটির সীমা দেখানো হবে',
-      );
-  String get liveLast5 => t('LAST 5', 'শেষ ৫টি');
 
   String liveCountLabel(Sport sport) => switch (sport) {
         Sport.cricketBowling => t('Balls', 'বল'),
@@ -86,8 +65,6 @@ extension LiveStrings on L10n {
         Sport.custom => t('Shots', 'শট'),
       };
 
-  String get liveCollapsePanel => t('Hide speed panel', 'স্পিড প্যানেল লুকান');
-  String get liveExpandPanel => t('Show speed panel', 'স্পিড প্যানেল দেখান');
   String get liveOpenSession => t('Open this session’s results', 'এই সেশনের ফলাফল দেখুন');
   String get liveNoResultsYet => t('No results yet', 'এখনও কোনো ফলাফল নেই');
 
@@ -98,8 +75,6 @@ extension LiveStrings on L10n {
   String get liveDiscarded => t('Result discarded', 'ফলাফল বাদ দেওয়া হয়েছে');
   String get liveRecalibrate => t('Recalibrate', 'আবার ক্যালিব্রেট');
   String get liveSession => t('This session', 'এই সেশন');
-  String liveTaggedAs(String name) => t('Tagged: $name', 'যুক্ত হয়েছে: $name');
-  String get liveTagCleared => t('Player removed from the result', 'ফলাফল থেকে খেলোয়াড় সরানো হয়েছে');
 
   // ------------------------------------------------------------ calibration
 
@@ -173,20 +148,6 @@ extension LiveStrings on L10n {
         _ => CalibrationWarnings.message(code, this),
       };
 
-  // --------------------------------------------------------------- summary
-
-  String get liveCalibrated => t('Calibrated', 'ক্যালিব্রেশন সম্পন্ন');
-  String liveBallSize(String px) => t('Ball ≈ $px px', 'বল ≈ $px পিক্সেল');
-  String livePathTilt(String degrees) => t('Path tilt $degrees', 'পথের হেলানো $degrees');
-
-  String liveVerdict(BallSizeVerdict verdict) => switch (verdict) {
-        BallSizeVerdict.poor => t('Too small', 'খুব ছোট'),
-        BallSizeVerdict.fair => t('Usable', 'চলবে'),
-        BallSizeVerdict.good => t('Good', 'ভালো'),
-      };
-
-  String get liveDismiss => t('Dismiss', 'বন্ধ করুন');
-
   // ------------------------------------------------------------- permission
 
   String get livePermissionTitle => t('Camera access needed', 'ক্যামেরার অনুমতি দরকার');
@@ -256,6 +217,7 @@ extension LiveStrings on L10n {
         'বেশি হলে অস্পষ্ট বলও ধরা পড়ে, তবে অন্য নড়াচড়াতেও সাড়া দিতে পারে',
       );
   String get liveShowTrack => t('Show ball track', 'বলের ট্র্যাক দেখান');
+  String get liveTorch => t('Flash light', 'ফ্ল্যাশ লাইট');
   String get liveRemeter => t('Re-measure exposure', 'আবার এক্সপোজার মাপুন');
   String get liveRestartNote => t(
         'Changing these restarts the camera; your marks are kept.',

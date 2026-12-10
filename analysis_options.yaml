@@ -4,6 +4,8 @@ include: package:flutter_lints/flutter.yaml
 analyzer:
   exclude:
     - build/**
+    - android/**
+    - web/**
   errors:
     # Silently dropped futures hide failures (persistence, platform calls).
     unawaited_futures: warning

@@ -1,5 +1,7 @@
 package com.riad.ball_speedometer.engine
 
+import kotlin.math.roundToInt
+
 /**
  * Per-frame orchestration: detections → tracks → (on track close) trajectory fit → events.
  * Not thread-safe; the caller serializes calls. Deterministic for identical inputs.
@@ -78,7 +80,8 @@ class SpeedEngine(
             if (track.muted || track.originNs < cooldownUntilNs) continue
             if (!track.confirmed) {
                 val reason = tracker.nearMissReason(track) ?: continue
-                events += EngineEvent.Rejected(reason, "track of ${track.size} points was not confirmed")
+                val kmh = (track.lineSpeed * 3.6).roundToInt()
+                events += EngineEvent.Rejected(reason, "track of ${track.size} points at ~$kmh km/h was not confirmed")
                 continue
             }
             when (val outcome = fitter.fit(track.points)) {

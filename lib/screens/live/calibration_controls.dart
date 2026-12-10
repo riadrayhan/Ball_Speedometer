@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import '../../core/format.dart';
 import '../../core/l10n.dart';
 import '../../core/theme.dart';
-import '../../models/calibration.dart';
 import '../../models/sport.dart';
 import '../../state/live_session_controller.dart';
 import '../../widgets/glass_panel.dart';
@@ -338,20 +337,25 @@ class CalibrationBar extends StatelessWidget {
                   Flexible(child: _PresetSelector(controller: c, enabled: !busy, onCustom: onEditDistance)),
                   if (c.preset.isCustom) ...<Widget>[
                     const SizedBox(width: 6),
-                    _BarButton(
-                      icon: Icons.edit_rounded,
-                      label: formatMarkDistance(c.customMeters, l10n),
-                      tooltip: l10n.liveEditDistance,
-                      onPressed: busy ? null : onEditDistance,
+                    Flexible(
+                      child: _BarButton(
+                        icon: Icons.edit_rounded,
+                        label: formatMarkDistance(c.customMeters, l10n),
+                        tooltip: l10n.liveEditDistance,
+                        onPressed: busy ? null : onEditDistance,
+                      ),
                     ),
                   ],
+                  // While recalibrating "Keep previous setup" needs the room: this one is icon-only then.
                   if (c.savedCalibration != null) ...<Widget>[
                     const SizedBox(width: 6),
-                    _BarButton(
-                      icon: Icons.history_rounded,
-                      label: compact ? null : l10n.liveUseLastSetup,
-                      tooltip: l10n.liveUseLastSetup,
-                      onPressed: busy ? null : () => c.useLastSetup(),
+                    Flexible(
+                      child: _BarButton(
+                        icon: Icons.history_rounded,
+                        label: compact || c.isRecalibrating ? null : l10n.liveUseLastSetup,
+                        tooltip: l10n.liveUseLastSetup,
+                        onPressed: busy ? null : () => c.useLastSetup(),
+                      ),
                     ),
                   ],
                 ],
@@ -365,11 +369,14 @@ class CalibrationBar extends StatelessWidget {
             ),
             if (c.isRecalibrating) ...<Widget>[
               const SizedBox(width: 6),
-              _BarButton(
-                icon: Icons.close_rounded,
-                label: compact ? null : l10n.liveCancelRecalibration,
-                tooltip: l10n.liveCancelRecalibration,
-                onPressed: busy ? null : () => c.cancelRecalibration(),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: math.max(48, constraints.maxWidth * 0.3)),
+                child: _BarButton(
+                  icon: Icons.close_rounded,
+                  label: compact ? null : l10n.liveCancelRecalibration,
+                  tooltip: l10n.liveCancelRecalibration,
+                  onPressed: busy ? null : () => c.cancelRecalibration(),
+                ),
               ),
             ],
             const SizedBox(width: 8),
@@ -618,103 +625,6 @@ class _DistanceDialogState extends State<_DistanceDialog> {
         TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(l10n.cancel)),
         FilledButton(onPressed: _save, child: Text(l10n.save)),
       ],
-    );
-  }
-}
-
-/// Shown once after a successful calibration: ball size with a verdict,
-/// path tilt and any warnings with what to do about them.
-class CalibrationSummaryCard extends StatelessWidget {
-  const CalibrationSummaryCard({super.key, required this.result, required this.onDismiss});
-
-  final CalibrationResult result;
-  final VoidCallback onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    final L10n l10n = L10n.of(context);
-    final BallSizeVerdict verdict = BallSizeVerdict.fromPixels(result.ballSizePx);
-    final Color color = verdictColor(verdict);
-    final String px = l10n.number(result.ballSizePx, decimals: 1);
-    final String tilt = '${l10n.number(result.axisAngleDeg.abs(), decimals: 0)}°';
-    return GlassPanel(
-      padding: const EdgeInsets.fromLTRB(12, 4, 2, 4),
-      borderColor: AppColors.accent.withValues(alpha: 0.45),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              const Icon(Icons.check_circle_rounded, size: 18, color: AppColors.accent),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: <Widget>[
-                    Text(l10n.liveCalibrated, style: AppText.bodyStrong),
-                    _Fact(dot: color, text: '${l10n.liveBallSize(px)} · ${l10n.liveVerdict(verdict)}'),
-                    _Fact(text: l10n.livePathTilt(tilt)),
-                  ],
-                ),
-              ),
-              IconButton(
-                onPressed: onDismiss,
-                tooltip: l10n.liveDismiss,
-                icon: const Icon(Icons.close_rounded, size: 18),
-              ),
-            ],
-          ),
-          for (final String code in result.warnings)
-            Padding(
-              padding: const EdgeInsets.only(right: 10, bottom: 6),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const Icon(Icons.warning_amber_rounded, size: 16, color: AppColors.warning),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      l10n.liveCalibrationWarning(code),
-                      style: AppText.caption.copyWith(color: AppColors.text),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Fact extends StatelessWidget {
-  const _Fact({required this.text, this.dot});
-
-  final String text;
-  final Color? dot;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceHigh.withValues(alpha: 0.8),
-        borderRadius: AppRadii.pillRadius,
-        border: Border.all(color: (dot ?? AppColors.outline).withValues(alpha: dot == null ? 1 : 0.5)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (dot != null) ...<Widget>[
-            Container(width: 7, height: 7, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-            const SizedBox(width: 6),
-          ],
-          Flexible(child: Text(text, style: AppText.caption.copyWith(color: AppColors.text, fontWeight: FontWeight.w600))),
-        ],
-      ),
     );
   }
 }

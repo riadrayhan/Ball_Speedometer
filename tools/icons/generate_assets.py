@@ -11,8 +11,8 @@ Writes:
     android/app/src/main/res/drawable/ic_launcher_monochrome.xml   Android 13+ themed-icon layer
     android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml     adaptive icon
     android/app/src/main/res/mipmap-*/ic_launcher.png              legacy icons (48 dp)
-    store/play_icon_512.png                                        Google Play hi-res icon
-    store/feature_graphic_1024x500.png                             Google Play feature graphic
+    playconsole file/graphics/app-icon-512x512.png                 Google Play hi-res icon
+    playconsole file/graphics/feature-graphic-1024x500.png         Google Play feature graphic
 
 Never edit the generated files by hand: change brand_art.py and re-run.
 """
@@ -34,7 +34,7 @@ import brand_art as art  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 RES = ROOT / "android" / "app" / "src" / "main" / "res"
-STORE = ROOT / "store"
+STORE = ROOT / "playconsole file" / "graphics"
 FONTS = ROOT / "assets" / "fonts"
 
 LEGACY_DENSITIES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
@@ -415,8 +415,8 @@ def main() -> int:
     write_text(RES / "mipmap-anydpi-v26" / "ic_launcher.xml", ADAPTIVE_ICON_XML)
     for density, px in LEGACY_DENSITIES.items():
         write_png(RES / f"mipmap-{density}" / "ic_launcher.png", legacy_icon(px))
-    write_png(STORE / "play_icon_512.png", play_icon())
-    write_png(STORE / "feature_graphic_1024x500.png", feature_graphic())
+    write_png(STORE / "app-icon-512x512.png", play_icon())
+    write_png(STORE / "feature-graphic-1024x500.png", feature_graphic())
     if args.preview:
         write_previews(args.preview)
         print(f"previews in {args.preview}")

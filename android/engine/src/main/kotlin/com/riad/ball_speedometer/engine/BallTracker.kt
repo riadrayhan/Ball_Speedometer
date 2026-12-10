@@ -191,18 +191,22 @@ internal class BallTracker(
 
     /**
      * For an unconfirmed track that nevertheless moved like a ball: the reason it was not measured
-     * (tooFewPoints / shortSpan), else null. Clutter and slow blobs return null so they stay silent.
+     * (tooFewPoints / shortSpan, or tooSlow for a clean ball track below the sport's range, such as
+     * a gentle test throw), else null. Clutter and slow blobs that do not look like a ball stay silent.
      */
     fun nearMissReason(track: Track): String? {
         if (track.muted || track.confirmed || track.size < NEAR_MISS_MIN_POINTS) return null
         val vs = track.lineVs
         val speed = track.lineSpeed
-        if (speed < minSpeed || speed > maxSpeed) return null
+        val slow = speed < CONFIRM_MIN_SPEED_FACTOR * minSpeed
+        if (slow && speed < SPAWN_MIN_SPEED_FACTOR * minSpeed) return null
+        if (!slow && (speed < minSpeed || speed > maxSpeed)) return null
         if (abs(track.lineVh) > MAX_VERTICAL_RATIO * abs(vs)) return null
         if (profile.directional && vs <= 0.0) return null
         val ballPx = profile.ballDiameterM / track.points[track.size / 2].mpp
         if (track.ballisticRmsPx > MAX_BALLISTIC_RMS_PX + 0.3 * ballPx) return null
         if (!hasConsistentDirection(track)) return null
+        if (slow) return if (isCleanTrack(track, speed)) EngineEvent.REJECT_TOO_SLOW else null
         return when {
             track.size < minPoints -> EngineEvent.REJECT_TOO_FEW_POINTS
             track.maxS - track.minS < MIN_COVERED_M -> EngineEvent.REJECT_SHORT_SPAN
@@ -407,6 +411,13 @@ internal class BallTracker(
         if (speed < CONFIRM_MIN_SPEED_FACTOR * minSpeed || speed > CONFIRM_MAX_SPEED_FACTOR * maxSpeed) return false
         if (abs(track.lineVh) > MAX_VERTICAL_RATIO * abs(vs)) return false
         if (!hasConsistentDirection(track)) return false
+        return isCleanTrack(track, speed)
+    }
+
+    /** Long enough, seen in most frames, and made of compact ball-sized blobs (speed aside). */
+    private fun isCleanTrack(track: Track, speed: Double): Boolean {
+        if (track.size < minPoints) return false
+        if (track.maxS - track.minS < MIN_COVERED_M) return false
         // A ball is seen in most frames; clutter that lines up does so across long gaps.
         val framesSpanned = track.last.frameIndex - track.points[0].frameIndex + 1
         if (track.size < MIN_DETECTION_DENSITY * framesSpanned) return false

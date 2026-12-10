@@ -53,6 +53,8 @@ class MotionDetector {
         val changedFraction: Double,
         val globalMotion: Boolean,
         val processingMs: Double,
+        /** Difference threshold used for this frame (0 while the history fills). */
+        val threshold: Double = 0.0,
     )
 
     private var config = Config(sensitivity = 0.5, minAreaPx = 2.0, maxAreaPx = 4000.0)
@@ -128,7 +130,7 @@ class MotionDetector {
         Imgproc.threshold(ws.minDiff, ws.mask, threshold, 255.0, Imgproc.THRESH_BINARY)
         val changedFraction = Core.countNonZero(ws.mask).toDouble() / (ws.width.toDouble() * ws.height)
         if (changedFraction > GLOBAL_MOTION_FRACTION) {
-            return Result(emptyList(), mean, changedFraction, true, elapsedMs(start))
+            return Result(emptyList(), mean, changedFraction, true, elapsedMs(start), threshold)
         }
 
         Imgproc.dilate(ws.mask, ws.dilated, ws.kernel)
@@ -137,7 +139,7 @@ class MotionDetector {
             "OpenCV reallocated a buffer-backed Mat"
         }
         val detections = extractBlobs(ws, count, threshold)
-        return Result(detections, mean, changedFraction, false, elapsedMs(start))
+        return Result(detections, mean, changedFraction, false, elapsedMs(start), threshold)
     }
 
     fun reset() {
